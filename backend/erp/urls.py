@@ -1,0 +1,31 @@
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    path('health/', views.health_check),
+    path('auth/login/', views.auth_login),
+    path('auth/change-password/', views.auth_change_password),
+    path('bootstrap/', views.bootstrap_data),
+    path('settings/', views.settings_view),
+    path('reset/', views.clear_all_data),
+    path('farmers/', views.farmers_list),
+    path('farmers/<str:pk>/', views.farmer_detail),
+    path('products/', views.products_list),
+    path('products/<str:pk>/', views.product_detail),
+    path('stock/adjust/', views.stock_adjust),
+    path('invoices/', views.invoices_list),
+    path('invoices/<str:pk>/pay/', views.invoice_pay),
+    path('suppliers/', views.suppliers_list),
+    path('suppliers/<str:pk>/', views.supplier_detail),
+    path('suppliers/<str:pk>/pay/', views.supplier_pay),
+    path('purchases/', views.purchases_list),
+    path('purchases/<str:pk>/complete/', views.purchase_complete),
+    path('subsidies/', views.subsidies_list),
+    path('subsidies/<str:pk>/', views.subsidy_detail),
+    path('subsidies/<str:pk>/status/', views.subsidy_status),
+    path('subsidies/<str:pk>/notes/', views.subsidy_note),
+    path('subsidies/<str:pk>/documents/', views.subsidy_document),
+    path('subsidies/<str:pk>/documents/<str:doc_id>/', views.subsidy_document_delete),
+    path('expenses/', views.expenses_list),
+    path('expenses/<str:pk>/', views.expense_detail),
+]
