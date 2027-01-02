@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dripcare-config
+  namespace: dripcare
+data:
+  POSTGRES_HOST: dripcare-postgres
+  POSTGRES_PORT: "5432"
+  DJANGO_DEBUG: "false"
+  DJANGO_ALLOWED_HOSTS: "*"
+  CORS_ALLOW_ALL_ORIGINS: "true"

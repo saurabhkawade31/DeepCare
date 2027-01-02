@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dripcare-frontend
+  namespace: dripcare
+  labels:
+    app: dripcare-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dripcare-frontend
+  template:
+    metadata:
+      labels:
+        app: dripcare-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: dripcare-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dripcare-frontend
+  namespace: dripcare
+spec:
+  type: NodePort
+  selector:
+    app: dripcare-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      nodePort: 30080
