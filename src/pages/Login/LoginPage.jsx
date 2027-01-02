@@ -18,6 +18,7 @@ import Modal from '../../components/common/Modal';
 
 export default function LoginPage() {
   const {
+    loading: appLoading,
     passwordIsSet,
     checkEmail,
     sendOtp,
@@ -29,8 +30,10 @@ export default function LoginPage() {
   } = useApp();
   const navigate = useNavigate();
 
-  // mode: 'email' | 'otp' | 'set-password' | 'password'
-  const [mode, setMode] = useState(passwordIsSet ? 'password' : 'email');
+  // stepOverride: null | 'otp' | 'set-password'
+  // When passwordIsSet is true and no override is active, show direct Email + Password login immediately.
+  const [stepOverride, setStepOverride] = useState(null);
+  const mode = stepOverride || (passwordIsSet ? 'password' : 'email');
   const [identifier, setIdentifier] = useState('');
   const [otp, setOtp] = useState('');
   const [devOtpHint, setDevOtpHint] = useState('');
@@ -74,7 +77,7 @@ export default function LoginPage() {
 
     if (check.passwordIsSet) {
       setLoading(false);
-      setMode('password');
+      setStepOverride(null);
       return;
     }
 
@@ -90,7 +93,7 @@ export default function LoginPage() {
     if (otpRes.ok) {
       setDevOtpHint(otpRes.devOtp || '');
       setOtp('');
-      setMode('otp');
+      setStepOverride('otp');
     } else {
       setErrors({ identifier: otpRes.error });
     }
@@ -115,8 +118,9 @@ export default function LoginPage() {
 
     setDevOtpHint('');
     if (!res.passwordIsSet) {
-      setMode('set-password');
+      setStepOverride('set-password');
     } else {
+      setStepOverride(null);
       await completeOnboardingWithoutPassword(rememberMe);
       navigate('/dashboard');
     }
@@ -146,6 +150,7 @@ export default function LoginPage() {
     const res = await setInitialPassword(newPassword, rememberMe);
     setLoading(false);
     if (res.ok) {
+      setStepOverride(null);
       navigate('/dashboard');
     } else {
       setErrors({ newPassword: res.error });
@@ -153,6 +158,7 @@ export default function LoginPage() {
   };
 
   const handleSkipPassword = async () => {
+    setStepOverride(null);
     await completeOnboardingWithoutPassword(rememberMe);
     navigate('/dashboard');
   };
@@ -233,7 +239,7 @@ export default function LoginPage() {
       setForgotOpen(false);
       setIdentifier(resetEmail.trim());
       setPassword('');
-      setMode('password');
+      setStepOverride(null);
     } else {
       setResetError(res.error || 'Failed to reset password.');
     }
@@ -311,7 +317,14 @@ export default function LoginPage() {
       {/* Right Split: Login Card */}
       <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md bg-white rounded-3xl border border-[#E5EBE6] shadow-xl shadow-[#123B2A]/5 p-7 sm:p-9">
-          <div className="mb-7">
+          {appLoading ? (
+            <div className="py-16 text-center space-y-3">
+              <div className="w-8 h-8 border-2 border-[#159B62] border-t-transparent rounded-full animate-spin mx-auto" />
+              <p className="text-xs text-[#718078]">Connecting to DripCare server...</p>
+            </div>
+          ) : (
+            <>
+              <div className="mb-7">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#159B62] bg-[#EBF7F1] px-2.5 py-1 rounded-full">
               <ShieldCheck className="w-3.5 h-3.5" />
               {mode === 'otp'
@@ -384,7 +397,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setMode('email');
+                    setStepOverride(null);
                     setOtp('');
                     setErrors({});
                   }}
@@ -599,6 +612,8 @@ export default function LoginPage() {
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
+          )}
+            </>
           )}
         </div>
       </div>
