@@ -9,3 +9,4 @@ data:
   DJANGO_DEBUG: "false"
   DJANGO_ALLOWED_HOSTS: "*"
   CORS_ALLOW_ALL_ORIGINS: "true"
+  RESEND_FROM_EMAIL: "DripCare <onboarding@resend.dev>"

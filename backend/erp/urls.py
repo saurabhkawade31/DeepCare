@@ -3,11 +3,15 @@ from . import views
 
 urlpatterns = [
     path('health/', views.health_check),
+    path('auth/check-email/', views.auth_check_email),
+    path('auth/send-otp/', views.auth_send_otp),
+    path('auth/verify-otp/', views.auth_verify_otp),
+    path('auth/set-password/', views.auth_set_password),
+    path('auth/reset-password/', views.auth_reset_password),
     path('auth/login/', views.auth_login),
     path('auth/change-password/', views.auth_change_password),
     path('bootstrap/', views.bootstrap_data),
     path('settings/', views.settings_view),
-    path('reset/', views.clear_all_data),
     path('farmers/', views.farmers_list),
     path('farmers/<str:pk>/', views.farmer_detail),
     path('products/', views.products_list),

@@ -27,6 +27,7 @@ function loadAuth() {
 
 function getEmptyDataState() {
   return {
+    passwordIsSet: false,
     settings: initialShopSettings,
     farmers: [],
     products: [],
@@ -76,6 +77,7 @@ export function AppProvider({ children }) {
     try {
       const payload = await apiClient.bootstrap();
       setData({
+        passwordIsSet: Boolean(payload.passwordIsSet),
         settings: payload.settings || initialShopSettings,
         farmers: payload.farmers || [],
         products: payload.products || [],
@@ -100,9 +102,97 @@ export function AppProvider({ children }) {
   }, [refreshBootstrap]);
 
   // Auth Actions
+  const checkEmail = async (identifier) => {
+    try {
+      const res = await apiClient.checkEmail({ identifier });
+      setData((prev) => ({ ...prev, passwordIsSet: Boolean(res.passwordIsSet) }));
+      return { ok: true, ...res };
+    } catch (err) {
+      const msg = err?.message || 'Account not found.';
+      notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  };
+
+  const sendOtp = async (email, purpose = 'login') => {
+    try {
+      const res = await apiClient.sendOtp({ email, purpose });
+      notify(res.message || `OTP sent to ${email}`);
+      return { ok: true, ...res };
+    } catch (err) {
+      const msg = err?.message || 'Failed to send OTP.';
+      notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  };
+
+  const verifyOtp = async (email, otp, remember = true, autoEnter = false) => {
+    try {
+      const res = await apiClient.verifyOtp({ email, otp });
+      setData((prev) => ({ ...prev, passwordIsSet: Boolean(res.passwordIsSet) }));
+      setAuth((prev) => ({
+        ...prev,
+        isAuthenticated: autoEnter,
+        rememberMe: remember,
+        adminUser: res.adminUser || prev.adminUser,
+      }));
+      if (autoEnter) {
+        await refreshBootstrap();
+      }
+      notify('OTP verified successfully!');
+      return { ok: true, ...res };
+    } catch (err) {
+      const msg = err?.message || 'Invalid or expired OTP.';
+      notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  };
+
+  const setInitialPassword = async (newPassword, remember = true) => {
+    try {
+      await apiClient.setPassword({ newPassword });
+      setData((prev) => ({ ...prev, passwordIsSet: true }));
+      setAuth((prev) => ({
+        ...prev,
+        isAuthenticated: true,
+        rememberMe: remember,
+      }));
+      await refreshBootstrap();
+      notify('Password saved! Next time you can sign in directly with email and password.');
+      return { ok: true };
+    } catch (err) {
+      const msg = err?.message || 'Failed to save password.';
+      notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  };
+
+  const completeOnboardingWithoutPassword = async (remember = true) => {
+    setAuth((prev) => ({
+      ...prev,
+      isAuthenticated: true,
+      rememberMe: remember,
+    }));
+    await refreshBootstrap();
+  };
+
+  const resetPasswordWithOtp = async (email, otp, newPassword) => {
+    try {
+      await apiClient.resetPassword({ email, otp, newPassword });
+      setData((prev) => ({ ...prev, passwordIsSet: true }));
+      notify('Password updated successfully! Sign in with your new password.');
+      return { ok: true };
+    } catch (err) {
+      const msg = err?.message || 'Failed to reset password.';
+      notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  };
+
   const login = async (identifier, password, remember = true) => {
     try {
       const res = await apiClient.login({ identifier, password });
+      setData((prev) => ({ ...prev, passwordIsSet: true }));
       setAuth((prev) => ({
         ...prev,
         isAuthenticated: true,
@@ -122,6 +212,7 @@ export function AppProvider({ children }) {
   const changePassword = async (currentPassword, newPassword) => {
     try {
       await apiClient.changePassword({ currentPassword, newPassword });
+      setData((prev) => ({ ...prev, passwordIsSet: true }));
       notify('Admin password updated successfully. Use your new password next login.');
       return { ok: true };
     } catch (err) {
@@ -417,16 +508,6 @@ export function AppProvider({ children }) {
     }
   };
 
-  const resetDemoData = async () => {
-    try {
-      await apiClient.clearAllData();
-      await refreshBootstrap();
-      notify('All database records cleared. Ready for fresh entries.', 'info');
-    } catch (err) {
-      handleApiError(err);
-    }
-  };
-
   const computeMonthlyAnalytics = (invoices, purchases) => {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const map = months.map((month) => ({ month, revenue: 0, purchases: 0, orders: 0 }));
@@ -463,6 +544,12 @@ export function AppProvider({ children }) {
         notify,
         dismissToast,
         refreshBootstrap,
+        checkEmail,
+        sendOtp,
+        verifyOtp,
+        setInitialPassword,
+        completeOnboardingWithoutPassword,
+        resetPasswordWithOtp,
         login,
         changePassword,
         logout,
@@ -491,7 +578,6 @@ export function AppProvider({ children }) {
         updateExpense,
         deleteExpense,
         updateSettings,
-        resetDemoData,
       }}
     >
       {children}

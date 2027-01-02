@@ -24,6 +24,10 @@ class ShopSettings(models.Model):
     accent_preset = models.CharField(max_length=30, default='emerald')
     logo_url = models.TextField(blank=True, default='')
     admin_password_hash = models.CharField(max_length=255, blank=True, default='')
+    password_is_set = models.BooleanField(default=False)
+    otp_code_hash = models.CharField(max_length=255, blank=True, default='')
+    otp_expires_at = models.DateTimeField(null=True, blank=True)
+    pending_otp_email = models.EmailField(blank=True, default='')
 
     def __str__(self):
         return self.shop_name

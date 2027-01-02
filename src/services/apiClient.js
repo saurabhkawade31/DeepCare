@@ -25,6 +25,16 @@ async function request(path, options = {}) {
 }
 
 export const apiClient = {
+  checkEmail: (data) =>
+    request('/auth/check-email/', { method: 'POST', body: JSON.stringify(data) }),
+  sendOtp: (data) =>
+    request('/auth/send-otp/', { method: 'POST', body: JSON.stringify(data) }),
+  verifyOtp: (data) =>
+    request('/auth/verify-otp/', { method: 'POST', body: JSON.stringify(data) }),
+  setPassword: (data) =>
+    request('/auth/set-password/', { method: 'POST', body: JSON.stringify(data) }),
+  resetPassword: (data) =>
+    request('/auth/reset-password/', { method: 'POST', body: JSON.stringify(data) }),
   login: (data) =>
     request('/auth/login/', { method: 'POST', body: JSON.stringify(data) }),
   changePassword: (data) =>
@@ -32,7 +42,6 @@ export const apiClient = {
   bootstrap: () => request('/bootstrap/'),
   updateSettings: (data) =>
     request('/settings/', { method: 'PATCH', body: JSON.stringify(data) }),
-  clearAllData: () => request('/reset/', { method: 'POST' }),
 
   createFarmer: (data) =>
     request('/farmers/', { method: 'POST', body: JSON.stringify(data) }),

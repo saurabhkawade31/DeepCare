@@ -1,12 +1,16 @@
+import os
 import time
 import random
-from datetime import date as dt_date
+from datetime import date as dt_date, timedelta
+from django.conf import settings as django_settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
+from .utils_email import send_otp_email
 
 from .models import (
     ActivityLog,
@@ -60,10 +64,16 @@ def log_activity(act_type, title, detail=''):
 
 def get_or_create_settings():
     obj, _ = ShopSettings.objects.get_or_create(pk=1)
-    if not obj.admin_password_hash:
-        obj.admin_password_hash = make_password('DripCare@2026')
-        obj.save(update_fields=['admin_password_hash'])
     return obj
+
+
+def _admin_user_payload(obj):
+    return {
+        'name': obj.owner_name,
+        'role': 'Store Administrator',
+        'email': obj.email,
+        'mobile': obj.mobile,
+    }
 
 
 @api_view(['GET'])
@@ -72,10 +82,155 @@ def health_check(request):
 
 
 @api_view(['POST'])
+def auth_check_email(request):
+    identifier = str(request.data.get('identifier', '')).strip()
+    obj = get_or_create_settings()
+    if obj.password_is_set:
+        matches = identifier.lower() == obj.email.lower() or identifier == obj.mobile
+        if not matches:
+            return Response(
+                {'detail': 'No admin account matches that email or mobile number.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+    return Response({
+        'passwordIsSet': obj.password_is_set,
+        'email': obj.email if obj.password_is_set else identifier,
+    })
+
+
+@api_view(['POST'])
+def auth_send_otp(request):
+    email = str(request.data.get('email', '')).strip()
+    purpose = str(request.data.get('purpose', 'login')).strip().lower()
+    obj = get_or_create_settings()
+
+    if not email or '@' not in email:
+        return Response({'detail': 'Enter a valid email address.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if purpose == 'login' and obj.password_is_set:
+        return Response(
+            {'detail': 'Password is already set. Please sign in with your password.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if purpose == 'reset':
+        if email.lower() != obj.email.lower():
+            return Response(
+                {'detail': f'Email does not match registered admin email ({obj.email}).'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+    otp = f"{random.SystemRandom().randint(100000, 999999)}"
+    obj.otp_code_hash = make_password(otp)
+    obj.otp_expires_at = timezone.now() + timedelta(minutes=10)
+    obj.pending_otp_email = email
+    obj.save(update_fields=['otp_code_hash', 'otp_expires_at', 'pending_otp_email'])
+
+    sent, info_msg = send_otp_email(
+        email,
+        otp,
+        purpose='First-Time Login' if purpose == 'login' else 'Password Reset',
+    )
+    if sent:
+        return Response({'ok': True, 'message': f'6-digit OTP sent to {email}.'})
+
+    if not os.environ.get('RESEND_API_KEY', '').strip() and django_settings.DEBUG:
+        return Response({
+            'ok': True,
+            'devOtp': otp,
+            'message': 'RESEND_API_KEY is not configured (local dev mode). Use the OTP shown or check server logs.',
+        })
+
+    return Response({'detail': info_msg}, status=status.HTTP_502_BAD_GATEWAY)
+
+
+@api_view(['POST'])
+def auth_verify_otp(request):
+    email = str(request.data.get('email', '')).strip()
+    otp = str(request.data.get('otp', '')).strip()
+    obj = get_or_create_settings()
+
+    if not obj.otp_code_hash or not obj.otp_expires_at or obj.otp_expires_at < timezone.now():
+        return Response({'detail': 'OTP has expired. Please request a new OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if email.lower() != obj.pending_otp_email.lower() or not check_password(otp, obj.otp_code_hash):
+        return Response({'detail': 'Invalid OTP code.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    if not obj.password_is_set:
+        obj.email = email
+    obj.otp_code_hash = ''
+    obj.otp_expires_at = None
+    obj.pending_otp_email = ''
+    obj.save(update_fields=['email', 'otp_code_hash', 'otp_expires_at', 'pending_otp_email'])
+
+    return Response({
+        'adminUser': _admin_user_payload(obj),
+        'passwordIsSet': obj.password_is_set,
+    })
+
+
+@api_view(['POST'])
+def auth_set_password(request):
+    new_password = str(request.data.get('newPassword', ''))
+    obj = get_or_create_settings()
+
+    if obj.password_is_set:
+        return Response(
+            {'detail': 'Password is already set. Use Change Password or Forgot Password.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if len(new_password) < 6:
+        return Response(
+            {'detail': 'Password must be at least 6 characters.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    obj.admin_password_hash = make_password(new_password)
+    obj.password_is_set = True
+    obj.save(update_fields=['admin_password_hash', 'password_is_set'])
+    return Response({'ok': True, 'passwordIsSet': True})
+
+
+@api_view(['POST'])
+def auth_reset_password(request):
+    email = str(request.data.get('email', '')).strip()
+    otp = str(request.data.get('otp', '')).strip()
+    new_password = str(request.data.get('newPassword', ''))
+    obj = get_or_create_settings()
+
+    if email.lower() != obj.email.lower():
+        return Response({'detail': 'Email does not match registered admin email.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if not obj.otp_code_hash or not obj.otp_expires_at or obj.otp_expires_at < timezone.now():
+        return Response({'detail': 'OTP has expired. Please request a new OTP.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if email.lower() != obj.pending_otp_email.lower() or not check_password(otp, obj.otp_code_hash):
+        return Response({'detail': 'Invalid OTP code.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    if len(new_password) < 6:
+        return Response({'detail': 'New password must be at least 6 characters.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    obj.admin_password_hash = make_password(new_password)
+    obj.password_is_set = True
+    obj.otp_code_hash = ''
+    obj.otp_expires_at = None
+    obj.pending_otp_email = ''
+    obj.save(update_fields=['admin_password_hash', 'password_is_set', 'otp_code_hash', 'otp_expires_at', 'pending_otp_email'])
+    return Response({'ok': True, 'passwordIsSet': True})
+
+
+@api_view(['POST'])
 def auth_login(request):
     identifier = str(request.data.get('identifier', '')).strip()
     password = str(request.data.get('password', ''))
     obj = get_or_create_settings()
+
+    if not obj.password_is_set:
+        return Response(
+            {'detail': 'Password is not set yet. Please sign in with Email OTP first.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     id_matches = identifier.lower() == obj.email.lower() or identifier == obj.mobile
     if not id_matches or not check_password(password, obj.admin_password_hash):
@@ -85,12 +240,8 @@ def auth_login(request):
         )
 
     return Response({
-        'adminUser': {
-            'name': obj.owner_name,
-            'role': 'Store Administrator',
-            'email': obj.email,
-            'mobile': obj.mobile,
-        }
+        'adminUser': _admin_user_payload(obj),
+        'passwordIsSet': True,
     })
 
 
@@ -100,7 +251,7 @@ def auth_change_password(request):
     new_password = str(request.data.get('newPassword', ''))
     obj = get_or_create_settings()
 
-    if not check_password(current_password, obj.admin_password_hash):
+    if obj.password_is_set and not check_password(current_password, obj.admin_password_hash):
         return Response(
             {'detail': 'Current password is incorrect.'},
             status=status.HTTP_400_BAD_REQUEST,
@@ -113,14 +264,16 @@ def auth_change_password(request):
         )
 
     obj.admin_password_hash = make_password(new_password)
-    obj.save(update_fields=['admin_password_hash'])
-    return Response({'status': 'password_updated'})
+    obj.password_is_set = True
+    obj.save(update_fields=['admin_password_hash', 'password_is_set'])
+    return Response({'status': 'password_updated', 'passwordIsSet': True})
 
 
 @api_view(['GET'])
 def bootstrap_data(request):
     settings_obj = get_or_create_settings()
     return Response({
+        'passwordIsSet': settings_obj.password_is_set,
         'settings': ShopSettingsSerializer(settings_obj).data,
         'farmers': FarmerSerializer(Farmer.objects.prefetch_related('lands').all(), many=True).data,
         'products': ProductSerializer(Product.objects.all(), many=True).data,
@@ -145,29 +298,6 @@ def settings_view(request):
     serializer.is_valid(raise_exception=True)
     serializer.save()
     return Response(serializer.data)
-
-
-@api_view(['POST'])
-def clear_all_data(request):
-    with transaction.atomic():
-        SubsidyDocument.objects.all().delete()
-        SubsidyNote.objects.all().delete()
-        SubsidyHistory.objects.all().delete()
-        Subsidy.objects.all().delete()
-        InvoiceItem.objects.all().delete()
-        InvoicePayment.objects.all().delete()
-        Invoice.objects.all().delete()
-        PurchaseItem.objects.all().delete()
-        Purchase.objects.all().delete()
-        StockTransaction.objects.all().delete()
-        SupplierPayment.objects.all().delete()
-        Supplier.objects.all().delete()
-        FarmerLand.objects.all().delete()
-        Farmer.objects.all().delete()
-        Product.objects.all().delete()
-        Expense.objects.all().delete()
-        ActivityLog.objects.all().delete()
-    return Response({'status': 'cleared'})
 
 
 # ---------------- FARMERS ----------------
